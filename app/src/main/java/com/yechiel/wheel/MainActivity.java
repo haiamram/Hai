@@ -2,6 +2,7 @@ package com.yechiel.wheel;
 
 import android.app.*;
 import android.content.DialogInterface;
+import android.content.pm.ActivityInfo;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
@@ -32,6 +33,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // Keep the app and image display in landscape orientation.
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         number = new TextView(this);
@@ -40,6 +43,7 @@ public class MainActivity extends Activity {
         number.setGravity(Gravity.CENTER);
         picture = new ImageView(this);
         picture.setBackgroundColor(Color.BLACK);
+        picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         picture.setVisibility(View.GONE);
         load = new Button(this);
         load.setText("טען תיקיית תמונות");
