@@ -3,6 +3,7 @@ package com.yechiel.wheel;
 import android.app.*;
 import android.content.DialogInterface;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ActivityInfo;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
@@ -16,7 +17,7 @@ public class MainActivity extends Activity {
     private TextView number;
     private ImageView picture;
     private Button load;
-    private int index = 0;
+    private int index = -1;
     private boolean running = false, showing = false;
 
     private final Runnable tick = new Runnable() {
@@ -33,6 +34,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         // Keep the app and image display in landscape orientation.
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -43,6 +45,7 @@ public class MainActivity extends Activity {
         number.setGravity(Gravity.CENTER);
         picture = new ImageView(this);
         picture.setBackgroundColor(Color.BLACK);
+        picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
         picture.setVisibility(View.GONE);
         load = new Button(this);
