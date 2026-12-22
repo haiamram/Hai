@@ -21,8 +21,8 @@ public class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         public void run() {
             index = (index + 1) % images.size();
-            String n = images.get(index).getName();
-            number.setText(n.substring(0, n.lastIndexOf('.')));
+            // Display the running image number, not the file name.
+            number.setText(String.valueOf(index + 1));
             handler.postDelayed(this, 60); // speed in milliseconds
         }
     };
@@ -100,7 +100,8 @@ public class MainActivity extends Activity {
         Collections.sort(images, new Comparator<File>() {
             public int compare(File a, File b) { return key(a).compareTo(key(b)); }
         });
-        index = 0;
+        // Start before the first item so the first displayed image is numbered 1.
+        index = -1;
         load.setVisibility(View.GONE);
         start();
     }
