@@ -424,7 +424,7 @@ public class MainActivity extends Activity {
                             data[x * 3 + y / 8] |= (byte) (0x80 >> (y % 8));
                 out.write(data);
                 out.write(10);
-            } else {
+            } else { // GS v 0
                 int h = Math.min(step, bmp.getHeight() - top);
                 out.write(new byte[] {29, 118, 48, 0, (byte) bytes, 0, (byte) h, 0});
                 byte[] data = new byte[bytes * h];
