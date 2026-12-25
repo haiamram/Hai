@@ -4,6 +4,7 @@ import android.app.*;
 import android.bluetooth.*;
 import android.content.*;
 import android.graphics.*;
+import android.media.*;
 import android.os.Bundle;
 import android.text.*;
 import android.view.*;
@@ -28,7 +29,11 @@ public class MainActivity extends Activity {
         {"font", "גודל אותיות בקבלה", "28"},
         {"dark", "כהות (1 עד 254, גבוה = כהה יותר)", "140"},
         {"feed", "שורות ריקות בסוף", "4"},
-        {"cut", "חיתוך נייר: 0 לא, 1 כן", "0"}
+        {"cut", "חיתוך נייר: 0 לא, 1 כן", "0"},
+        {"bizId", "מספר עוסק", ""},
+        {"startPage", "מספר עמוד התחלתי 1-400 (לפני הקבלה הראשונה)", "1"},
+        {"margin", "כיול: שוליים בצדדים (נקודות)", "0"},
+        {"offset", "כיול: הזזה ימינה (מינוס = שמאלה)", "0"}
     };
 
     String get(String key) {
@@ -46,7 +51,7 @@ public class MainActivity extends Activity {
         }
         return Math.max(min, Math.min(max, v));
     }
-    EditText shop, product, price, paid;
+    EditText customer, shop, product, price, paid;
     TextView result;
     Button print;
     SharedPreferences prefs;
@@ -64,6 +69,7 @@ public class MainActivity extends Activity {
         int number = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         shop = field(box, "שם העסק", text);
         shop.setText(prefs.getString("shop", ""));
+        customer = field(box, "לכבוד (שם הלקוח, לא חובה)", text);
         product = field(box, "שם המוצר", text);
         price = field(box, "מחיר המוצר (₪)", number);
         paid = field(box, "הסכום שהתקבל (₪)", number);
@@ -76,9 +82,12 @@ public class MainActivity extends Activity {
         });
         button(side, "לקוח חדש", new View.OnClickListener() {
             public void onClick(View v) {
-                product.setText(""); price.setText(""); paid.setText("");
+                customer.setText(""); product.setText(""); price.setText(""); paid.setText("");
                 product.requestFocus();
             }
+        });
+        button(side, "דוחות", new View.OnClickListener() {
+            public void onClick(View v) { Extra.reports(MainActivity.this); }
         });
         button(side, "הגדרות", new View.OnClickListener() {
             public void onClick(View v) { settings(); }
@@ -90,11 +99,56 @@ public class MainActivity extends Activity {
         TextWatcher watcher = new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
             public void onTextChanged(CharSequence s, int a, int c, int d) {}
-            public void afterTextChanged(Editable e) { update(); }
+            public void afterTextChanged(Editable e) { beep(); update(); }
         };
+        customer.addTextChangedListener(watcher);
+        product.addTextChangedListener(watcher);
+        shop.addTextChangedListener(watcher);
         price.addTextChangedListener(watcher);
         paid.addTextChangedListener(watcher);
         update();
+    }
+
+    ToneGenerator tone;
+
+    void beep() {
+        if (!prefs.getBoolean("beep", true)) return;
+        try {
+            if (tone == null) tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 40);
+        } catch (RuntimeException ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tone != null) tone.release();
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int code, int res, Intent data) {
+        if (res == RESULT_OK && data != null && data.getData() != null)
+            Extra.picked(this, code, data.getData());
+    }
+
+    CheckBox check(LinearLayout box, String label, final String key, boolean def) {
+        CheckBox c = new CheckBox(this);
+        c.setText(label);
+        c.setTextSize(20);
+        c.setChecked(prefs.getBoolean(key, def));
+        c.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b, boolean on) {
+                prefs.edit().putBoolean(key, on).apply();
+                update();
+            }
+        });
+        box.addView(c);
+        return c;
+    }
+
+    int pref(String key, int def, int min, int max) {
+        try { return Math.max(min, Math.min(max, Integer.parseInt(prefs.getString(key, "" + def).trim()))); }
+        catch (NumberFormatException x) { return def; }
     }
 
     LinearLayout column(LinearLayout row) {
@@ -112,6 +166,12 @@ public class MainActivity extends Activity {
         box.setPadding(24, 8, 24, 8);
         button(box, "בחר מדפסת", new View.OnClickListener() {
             public void onClick(View v) { choosePrinter(); }
+        });
+        check(box, "הדפס גם העתק למוכר", "copy", true);
+        check(box, "סכום העודף באדום", "red", true);
+        check(box, "צפצוף בהקשה", "beep", true);
+        button(box, "הערות ותמונה", new View.OnClickListener() {
+            public void onClick(View v) { Extra.notes(MainActivity.this); }
         });
         final EditText[] inputs = new EditText[SETTINGS.length];
         for (int i = 0; i < SETTINGS.length; i++) {
@@ -180,6 +240,7 @@ public class MainActivity extends Activity {
     }
 
     void update() {
+        result.setTextColor(prefs.getBoolean("red", true) ? Color.RED : shop.getCurrentTextColor());
         BigDecimal p = num(price), r = num(paid);
         if (p == null || r == null) { result.setText(""); return; }
         BigDecimal change = r.subtract(p);
@@ -213,13 +274,41 @@ public class MainActivity extends Activity {
         String name = product.getText().toString().trim();
         if (name.length() == 0 || p == null || r == null) { toast("מלא את כל השדות"); return; }
         if (r.compareTo(p) < 0) { toast("הסכום שהתקבל קטן מהמחיר"); return; }
-        String business = shop.getText().toString().trim();
+        final String business = shop.getText().toString().trim();
         prefs.edit().putString("shop", business).apply();
-        String date = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(new Date());
-        print(new String[] {
-            business, "קבלה", date, "------------------------", "מוצר: " + name,
-            "מחיר: " + money(p), "התקבל: " + money(r), "עודף: " + money(r.subtract(p)),
-            "------------------------", "תודה רבה!" });
+        final Date when = new Date();
+        final int count = prefs.getInt("count", 0);
+        int first = count == 0 ? num("startPage", 1, 400) - 1 : prefs.getInt("first", 0);
+        final int firstPage = first;
+        final String number = String.format(Locale.US, "%06d/%d", (first + count / 8) % 400 + 1, count % 8 + 1);
+        String cust = customer.getText().toString().trim();
+        String id = get("bizId").trim();
+        String[] lines = {
+            "", business, "עוסק זעיר פטור ממע\"מ", id.length() == 0 ? "" : "מס' עוסק: " + id,
+            "קבלה מס' " + number,
+            "תאריך: " + new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(when),
+            cust.length() == 0 ? "" : "לכבוד: " + cust,
+            "------------------------", "מוצר: " + name,
+            "סה\"כ: " + money(p), "התקבל: " + money(r), "עודף: " + money(r.subtract(p)),
+            "------------------------", "חתימה: ______________", "תודה רבה!" };
+        lines[0] = "מקור ללקוח";
+        Bitmap original = render(lines, true);
+        Bitmap[] all = { original };
+        if (prefs.getBoolean("copy", true)) {
+            lines[0] = "העתק למוכר";
+            all = new Bitmap[] { original, render(lines, true) };
+        }
+        final String[] row = {
+            new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(when),
+            new SimpleDateFormat("HH:mm", Locale.US).format(when), number, cust, name,
+            p.setScale(2, BigDecimal.ROUND_HALF_UP).toPlainString(), r.toPlainString(),
+            r.subtract(p).toPlainString() };
+        job(new Runnable() {
+            public void run() {
+                prefs.edit().putInt("count", count + 1).putInt("first", firstPage).apply();
+                Extra.log(MainActivity.this, row);
+            }
+        }, all);
     }
 
     BluetoothSocket open(BluetoothDevice d) throws Exception {
@@ -233,11 +322,15 @@ public class MainActivity extends Activity {
     }
 
     void print(String[] lines) {
+        job(null, render(lines, false));
+    }
+
+    // onFirst runs once the first copy (the original) was sent
+    void job(final Runnable onFirst, final Bitmap... bmps) {
         final BluetoothAdapter a = adapter();
         if (a == null) return;
         final String mac = prefs.getString("mac", null);
         if (mac == null) { choosePrinter(); return; }
-        final Bitmap bmp = render(lines);
         print.setEnabled(false);
         new Thread() {
             public void run() {
@@ -249,7 +342,11 @@ public class MainActivity extends Activity {
                     s.connect();
                     Thread.sleep(num("connectWait", 0, 10000));
                     step = "שליחה";
-                    send(s.getOutputStream(), bmp);
+                    for (int i = 0; i < bmps.length; i++) {
+                        send(s.getOutputStream(), bmps[i]);
+                        if (i == 0 && onFirst != null) runOnUiThread(onFirst);
+                        Thread.sleep(500);
+                    }
                     Thread.sleep(num("endWait", 0, 20000));
                 } catch (Exception e) {
                     error = "נכשל בשלב: " + step + "\n" + e;
@@ -270,25 +367,40 @@ public class MainActivity extends Activity {
     }
 
     // Hebrew is drawn as a picture, so the printer needs no Hebrew font
-    Bitmap render(String[] lines) {
+    Bitmap render(String[] lines, boolean footer) {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         int width = num("width", 128, 832) / 8 * 8;
         paint.setTextSize(num("font", 12, 80));
         paint.setTypeface(Typeface.DEFAULT_BOLD);
+        int margin = num("margin", 0, width / 4), inner = width - 2 * margin;
         List<StaticLayout> parts = new ArrayList<StaticLayout>();
-        int height = 10;
-        for (String line : lines) {
-            if (line.length() == 0) continue;
-            StaticLayout l = new StaticLayout(line, paint, width,
-                    Layout.Alignment.ALIGN_CENTER, 1f, 4f, false);
-            parts.add(l);
-            height += l.getHeight();
+        for (String line : lines) if (line.length() > 0) parts.add(layout(line, paint, inner));
+        Bitmap pic = null;
+        if (footer) {
+            String notes = prefs.getString("notes", "").trim();
+            if (notes.length() > 0) parts.add(layout(notes, paint, inner));
+            String art = prefs.getString("art", "");
+            if (art.length() > 0) {
+                TextPaint mono = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                mono.setTypeface(Typeface.MONOSPACE);
+                mono.setTextSize(pref("artFont", 20, 8, 60));
+                parts.add(layout(art, mono, inner));
+            }
+            pic = Extra.picture(this, inner);
         }
+        int height = 10 + (pic == null ? 0 : pic.getHeight());
+        for (StaticLayout l : parts) height += l.getHeight();
         Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         c.drawColor(Color.WHITE);
+        c.translate(margin + num("offset", -200, 200), 0);
         for (StaticLayout l : parts) { l.draw(c); c.translate(0, l.getHeight()); }
+        if (pic != null) c.drawBitmap(pic, (inner - pic.getWidth()) / 2, 0, null);
         return bmp;
+    }
+
+    StaticLayout layout(String text, TextPaint paint, int w) {
+        return new StaticLayout(text, paint, w, Layout.Alignment.ALIGN_CENTER, 1f, 4f, false);
     }
 
     boolean black(Bitmap b, int x, int y, int dark) {
@@ -312,7 +424,7 @@ public class MainActivity extends Activity {
                             data[x * 3 + y / 8] |= (byte) (0x80 >> (y % 8));
                 out.write(data);
                 out.write(10);
-            } else { // GS v 0
+            } else {
                 int h = Math.min(step, bmp.getHeight() - top);
                 out.write(new byte[] {29, 118, 48, 0, (byte) bytes, 0, (byte) h, 0});
                 byte[] data = new byte[bytes * h];
