@@ -1,4 +1,4 @@
-name: Build Kupa v2.0 APK
+name: Build Kupa v2.1 APK
 on: [push, workflow_dispatch]
 jobs:
   build:
@@ -7,9 +7,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Reassemble source archive
         run: |
-          cat .build-data/part??.b64 | base64 -d > /tmp/kupa-v2.0.zip
-          unzip -t /tmp/kupa-v2.0.zip
-          unzip -o /tmp/kupa-v2.0.zip -d .
+          cat .build-data/part??.b64 | base64 -d > /tmp/kupa-v2.1.zip
+          unzip -t /tmp/kupa-v2.1.zip
+          unzip -o /tmp/kupa-v2.1.zip -d .
+      - name: Configure V1-only debug signing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          i = s.rfind("}")
+          if i < 0:
+              raise SystemExit("Could not find the end of the Android configuration block")
+          signing = """
+              signingConfigs {
+                  debug {
+                      v1SigningEnabled true
+                      v2SigningEnabled false
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.debug
+                  }
+              }
+          """
+          p.write_text(s[:i] + signing + s[i:])
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -19,11 +43,18 @@ jobs:
           gradle-version: '8.5'
       - name: Build APK
         run: gradle assembleDebug
-      - name: Verify APK and legacy Android signature
+      - name: Verify V1-only APK signature
         run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          jarsigner -verify -verbose app/build/outputs/apk/debug/app-debug.apk
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          jarsigner -verify -verbose "$APK"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK" | tee /tmp/apk-signature.txt
+          grep -q 'Verified using v1 scheme (JAR signing): true' /tmp/apk-signature.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): false' /tmp/apk-signature.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: kupa-v2.0-apk
+          name: kupa-v2.1-apk
           path: app/build/outputs/apk/debug/app-debug.apk
